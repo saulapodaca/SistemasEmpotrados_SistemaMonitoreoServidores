@@ -4,6 +4,10 @@
 #include <LiquidCrystal.h>
 #include <DHT.h>
 #include <NoDelay.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/time.h>
+#include <time.h>
 
 
 // Pines LCD 1602 (RS, E, D4, D5, D6, D7)
@@ -37,18 +41,23 @@ unsigned long tiempoMaxPuerta = 5000; // 5 segundos con puerta abierta -> Alarma
 bool luzAutomatica     = true;      // Encendido automático con puerta abierta y oscuridad
 
 // Variables de telemetría y control
-float temperatura = 24.0;
+float temperatura = NAN;
+char fechaHoraSensado[21] = "";
+bool relojSincronizado = false;
 bool estaOscuro   = false;
 bool puertaAbierta = false;
 bool luzEncendida = false;
 bool acEncendido  = false;
 bool buzzerActivo = false;
 
-unsigned long inicioPuertaAbierta = 0;
+bool tiempoPuertaExcedido = false;
 bool estadoBuzzerIntermitente = false;
 
 // Temporizadores no bloqueantes
-noDelay timerSensores(2000); // Lee DHT11 y actualiza lógica cada 2s
+noDelay timerSensores(2000); // Muestrea los tres sensores cada 2 s
+noDelay timerPuerta(5000); // Aciva la alarma a los 5 s de puerta abierta
+noDelay timerInicioLCD(3000);
+bool mostrandoInicio = true;
 noDelay timerLCD(1000);      // Refresca pantalla LCD cada 1s
 noDelay timerBuzzer(350);    // Pulso intermitente de alarma cada 350ms
 
@@ -85,23 +94,11 @@ String obtenerNombreEstado(EstadoSistema est) {
 
 // Evaluación de máquina de estados
 void actualizarMaquinaEstados() {
-  // Leer sensores digitales en tiempo real
-  estaOscuro    = (digitalRead(PIN_LDR) == HIGH);
-  puertaAbierta = (digitalRead(PIN_IR) == LOW);
-
-  // Encender solo con la puerta abierta y sin luz ambiental 
   setLuz(puertaAbierta && luzAutomatica && estaOscuro);
 
-  // Control de temporizador de puerta abierta
-  if (puertaAbierta) {
-    if (inicioPuertaAbierta == 0) {
-      inicioPuertaAbierta = millis();
-    }
-  } else {
-    inicioPuertaAbierta = 0;
+  if (puertaAbierta && !tiempoPuertaExcedido) {
+    tiempoPuertaExcedido = timerPuerta.update();
   }
-
-  bool tiempoPuertaExcedido = (puertaAbierta && (millis() - inicioPuertaAbierta >= tiempoMaxPuerta));
 
   // Transiciones con jerarquía de prioridad (Alarma Crítica > Puerta > Enfriamiento > Normal)
   if (temperatura >= tempCritica || tiempoPuertaExcedido) {
@@ -125,7 +122,48 @@ void actualizarMaquinaEstados() {
     setBuzzer(false);
   }
 }
-//endpoints del servidor wweb cpon little fs
+// Mantener la última muestra y publicar una línea JSON por USB serial.
+String jsonSensores();
+
+void leerSensores() {
+  const time_t instante = time(nullptr);
+  fechaHoraSensado[0] = '\0';
+  if (relojSincronizado) {
+    struct tm utc;
+    if (gmtime_r(&instante, &utc)) {
+      strftime(fechaHoraSensado, sizeof(fechaHoraSensado), "%Y-%m-%dT%H:%M:%SZ", &utc);
+    }
+  }
+
+  estaOscuro = digitalRead(PIN_LDR) == HIGH;
+  const bool nuevaPuertaAbierta = digitalRead(PIN_IR) == LOW;
+  if (nuevaPuertaAbierta != puertaAbierta) {
+    tiempoPuertaExcedido = false;
+    if (nuevaPuertaAbierta) {
+      timerPuerta.start();
+    } else {
+      timerPuerta.stop();
+    }
+    puertaAbierta = nuevaPuertaAbierta;
+  }
+
+  temperatura = dht.readTemperature();
+  actualizarMaquinaEstados();
+  Serial.println(jsonSensores());
+}
+
+String jsonSensores() {
+  String json = "{";
+  json += "\"fechaHora\":";
+  json += fechaHoraSensado[0] ? String("\"") + fechaHoraSensado + "\"" : String("null");
+  json += ",\"temperatura\":" + (isnan(temperatura) ? String("null") : String(temperatura, 1));
+  json += ",\"oscuro\":" + String(estaOscuro ? "true" : "false");
+  json += ",\"puertaAbierta\":" + String(puertaAbierta ? "true" : "false");
+  json += "}";
+  return json;
+}
+
+// Servidor web y sincronización del reloj desde el navegador
 void configurarServidorWeb() {
   // Servir archivos estáticos desde LittleFS
   server.serveStatic("/", LittleFS, "/index.html");
@@ -134,11 +172,9 @@ void configurarServidorWeb() {
 
   // API GET: Devuelve estado, sensores y parámetros en formato JSON
   server.on("/api/estado", HTTP_GET, []() {
-    String json = "{";
-    json += "\"estado\":\"" + obtenerNombreEstado(estadoActual) + "\",";
-    json += "\"temperatura\":" + String(temperatura, 1) + ",";
-    json += "\"oscuro\":" + String(estaOscuro ? "true" : "false") + ",";
-    json += "\"puertaAbierta\":" + String(puertaAbierta ? "true" : "false") + ",";
+    String json = jsonSensores();
+    json.remove(json.length() - 1);
+    json += ",\"estado\":\"" + obtenerNombreEstado(estadoActual) + "\",";
     json += "\"luzOn\":" + String(luzEncendida ? "true" : "false") + ",";
     json += "\"acOn\":" + String(acEncendido ? "true" : "false") + ",";
     json += "\"buzzerOn\":" + String(buzzerActivo ? "true" : "false") + ",";
@@ -150,11 +186,41 @@ void configurarServidorWeb() {
     server.send(200, "application/json", json);
   });
 
+  server.serveStatic("/reloj", LittleFS, "/reloj.html");
+
+  server.on("/api/reloj", HTTP_POST, []() {
+    const String epoch = server.arg("epoch");
+    const long long segundos = atoll(epoch.c_str());
+    if (epoch.length() != 10 || strspn(epoch.c_str(), "0123456789") != 10 ||
+        segundos < 1704067200LL || segundos > 2147483647LL) {
+      server.send(400, "text/plain", "Fecha fuera de rango");
+      return;
+    }
+
+    const struct timeval hora = {static_cast<time_t>(segundos), 0};
+    if (settimeofday(&hora, nullptr) != 0) {
+      server.send(500, "text/plain", "Error al ajustar el reloj");
+      return;
+    }
+    relojSincronizado = true;
+    server.send(200, "text/plain", "OK");
+  });
+
   // API POST: Actualiza umbrales desde el formulario web
   server.on("/api/config", HTTP_POST, []() {
     if (server.hasArg("tempEnf")) tempEnfriamiento = server.arg("tempEnf").toFloat();
     if (server.hasArg("tempCrit")) tempCritica = server.arg("tempCrit").toFloat();
-    if (server.hasArg("tiempoPuerta")) tiempoMaxPuerta = server.arg("tiempoPuerta").toInt() * 1000UL;
+    if (server.hasArg("tiempoPuerta")) {
+      const long segundos = server.arg("tiempoPuerta").toInt();
+      if (segundos > 0 && segundos <= 4294967L && segundos * 1000UL != tiempoMaxPuerta) {
+        tiempoMaxPuerta = segundos * 1000UL;
+        timerPuerta.setdelay(tiempoMaxPuerta);
+        tiempoPuertaExcedido = false;
+        if (puertaAbierta) {
+          timerPuerta.start();
+        }
+      }
+    }
     if (server.hasArg("luzAuto")) luzAutomatica = (server.arg("luzAuto") == "1");
 
     actualizarMaquinaEstados();
@@ -187,9 +253,6 @@ void setup() {
   // Montar sistema de archivos LittleFS
   if (!LittleFS.begin(true)) {
     Serial.println("Error montando LittleFS");
-    lcd.setCursor(0, 1);
-    lcd.print("Error LittleFS");
-    delay(2000);
   }
 
   // Configurar el ESP32 como Punto de Acceso (AP) propio
@@ -208,7 +271,10 @@ void setup() {
   lcd.print("WiFi:Servidor_ESP32");
   lcd.setCursor(0, 1);
   lcd.print("192.168.4.1");
-  delay(3000);
+  timerInicioLCD.start();
+  timerPuerta.setdelay(tiempoMaxPuerta);
+  timerPuerta.stop();
+  timerSensores.start();
 
   // Arrancar el servidor web y los endpoints de la API
   configurarServidorWeb();
@@ -218,17 +284,10 @@ void loop() {
   // Atender peticiones HTTP de la interfaz web
   server.handleClient();
 
-  // 1. Lectura periódica del DHT11 (cada 2s)
   if (timerSensores.update()) {
-    float t = dht.readTemperature();
-    float h = dht.readHumidity();
-    if (!isnan(t) && !isnan(h)) {
-      temperatura = t;
-      humedad = h;
-    }
+    leerSensores();
   }
 
-  // 2. Evaluar máquina de estados continuamente
   actualizarMaquinaEstados();
 
   // 3. Control intermitente del Buzzer en Alarma Crítica
@@ -240,10 +299,19 @@ void loop() {
   }
 
   // 4. Actualizar pantalla LCD 1602 cada 1s
-  if (timerLCD.update()) {
+  if (mostrandoInicio && timerInicioLCD.update()) {
+    mostrandoInicio = false;
+  }
+  if (!mostrandoInicio && timerLCD.update()) {
     lcd.clear();
     lcd.setCursor(0, 0);
-    lcd.print("T:"); lcd.print(temperatura, 1); lcd.print("C ");
+    lcd.print("T:");
+    if (isnan(temperatura)) {
+      lcd.print("-- ");
+    } else {
+      lcd.print(temperatura, 1);
+      lcd.print("C ");
+    }
     lcd.print(estaOscuro ? "OSC" : "LUZ");
 
     lcd.setCursor(0, 1);
