@@ -1,34 +1,24 @@
--- =============================================================================
--- Script de creación de la Base de Datos local
--- Proyecto Final Sistemas Empotrados - Sistema de Monitoreo de Cuarto de Servidores
---
--- Tabla `lectura`: cada renglón es una lectura de sensores enviada por el ESP32
--- por el puerto serial y almacenada por el Recolector de Datos (Python).
--- La aplicación de usuario (Java) consulta esta tabla para mostrar estadísticas.
--- =============================================================================
-
+-- Esquema local común al recolector Python y la aplicación Java.
+-- Las columnas fecha_hora y fecha_recepcion se guardan como UTC sin zona (DATETIME).
 CREATE DATABASE IF NOT EXISTS monitoreo_servidores
-  DEFAULT CHARACTER SET utf8mb4
-  DEFAULT COLLATE utf8mb4_unicode_ci;
+  CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
 
 USE monitoreo_servidores;
 
 CREATE TABLE IF NOT EXISTS lectura (
-  id                 INT UNSIGNED NOT NULL AUTO_INCREMENT
-                     COMMENT 'Identificador único de la lectura',
-  fecha_hora         DATETIME     NOT NULL
-                     COMMENT 'Fecha y hora (local) del sensado. Si el reloj del ESP32 no está sincronizado se usa la hora de recepción en la PC',
-  hora_de_esp32      BOOLEAN      NOT NULL
-                     COMMENT 'TRUE si fecha_hora viene del reloj del ESP32, FALSE si se tomó de la PC',
-  fecha_recepcion    DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP
-                     COMMENT 'Fecha y hora (local) en que la PC recibió la lectura',
-  temperatura        DECIMAL(5,1) NULL
-                     COMMENT 'Temperatura en °C del DHT11. NULL si el sensor falló',
-  oscuro             BOOLEAN      NOT NULL
-                     COMMENT 'Sensor LDR: TRUE = oscuro, FALSE = hay luz',
-  puerta_abierta     BOOLEAN      NOT NULL
-                     COMMENT 'Sensor IR: TRUE = puerta abierta, FALSE = cerrada',
+  id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT COMMENT 'Identificador de lectura',
+  fecha_hora DATETIME NOT NULL COMMENT 'Hora del sensado en UTC; usa recepción PC si el reloj ESP32 no está sincronizado',
+  hora_de_esp32 BOOLEAN NOT NULL COMMENT 'TRUE si fecha_hora proviene del reloj del ESP32',
+  fecha_recepcion DATETIME NOT NULL COMMENT 'Hora de recepción en la PC, UTC',
+  temperatura DECIMAL(5,1) NULL COMMENT 'Temperatura DHT11 en °C; NULL si falló el sensor',
+  humedad DECIMAL(5,1) NULL COMMENT 'Humedad relativa DHT11 en %; NULL si falló el sensor',
+  oscuro BOOLEAN NOT NULL COMMENT 'LDR: TRUE indica oscuridad',
+  puerta_abierta BOOLEAN NOT NULL COMMENT 'IR: TRUE indica puerta abierta',
+  estado VARCHAR(24) NOT NULL COMMENT 'Estado de la máquina de estados ESP32',
+  ac_on BOOLEAN NOT NULL COMMENT 'TRUE si está activo el ventilador',
+  luz_on BOOLEAN NOT NULL COMMENT 'TRUE si está activa la luz',
+  buzzer_on BOOLEAN NOT NULL COMMENT 'TRUE si la alarma está activa',
   PRIMARY KEY (id),
   INDEX idx_lectura_fecha_hora (fecha_hora)
 ) ENGINE = InnoDB
-  COMMENT = 'Lecturas de sensores recibidas del ESP32 por puerto serial';
+  COMMENT = 'Mediciones y estado de actuadores de la sala de servidores';

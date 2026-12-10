@@ -30,6 +30,10 @@
         <h3>Acceso Puerta (IR)</h3>
         <p class="valor" id="val-puerta">--</p>
       </div>
+      <div class="card">
+        <h3>Última sincronización</h3>
+        <p class="valor" id="val-fecha-hora">Sin sincronizar</p>
+      </div>
     </section>
 
     <section class="card actuadores">
@@ -46,11 +50,11 @@
       <form id="form-config">
         <div class="campo">
           <label for="tempEnf">Umbral Enfriamiento (°C):</label>
-          <input type="number" step="0.5" id="tempEnf" required>
+          <input type="number" min="0" max="50" step="0.5" id="tempEnf" required>
         </div>
         <div class="campo">
           <label for="tempCrit">Umbral Alarma Crítica (°C):</label>
-          <input type="number" step="0.5" id="tempCrit" required>
+          <input type="number" min="0" max="50" step="0.5" id="tempCrit" required>
         </div>
         <div class="campo">
           <label for="tiempoPuerta">Tiempo máx. puerta abierta (seg):</label>

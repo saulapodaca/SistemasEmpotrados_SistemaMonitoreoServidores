@@ -1,12 +1,25 @@
 let formularioCargado = false;
+let ultimaSincronizacion = 0;
 
 async function actualizarDatos() {
   try {
+    // Sincroniza el reloj UTC del ESP32 con el navegador conectado al punto de acceso.
+    if (Date.now() - ultimaSincronizacion > 60000) {
+      const reloj = new URLSearchParams({ epoch: Math.floor(Date.now() / 1000).toString() });
+      const respuestaReloj = await fetch('/api/reloj', { method: 'POST', body: reloj });
+      if (respuestaReloj.ok) ultimaSincronizacion = Date.now();
+    }
     const res = await fetch('/api/estado');
     const data = await res.json();
 
-    document.getElementById('val-temp').textContent = data.temperatura.toFixed(1);
-    document.getElementById('val-hum').textContent = data.humedad.toFixed(0);
+    document.getElementById('val-temp').textContent = numeroSensor(data.temperatura, 1);
+    document.getElementById('val-hum').textContent = numeroSensor(data.humedad, 0);
+    const fechaHora = document.getElementById('val-fecha-hora');
+    if (fechaHora) {
+      fechaHora.textContent = data.fechaHora
+        ? new Date(data.fechaHora).toLocaleString()
+        : 'Sin sincronizar';
+    }
     document.getElementById('val-luz').textContent = data.oscuro ? 'Oscuro' : 'Iluminado';
     document.getElementById('val-puerta').textContent = data.puertaAbierta ? 'ABIERTA' : 'Cerrada';
 
@@ -34,6 +47,12 @@ async function actualizarDatos() {
   }
 }
 
+function numeroSensor(valor, decimales) {
+  return typeof valor === 'number' && Number.isFinite(valor)
+    ? valor.toFixed(decimales)
+    : '--';
+}
+
 function actualizarPill(id, texto, activo) {
   const el = document.getElementById(id);
   el.textContent = texto + (activo ? 'ON' : 'OFF');
@@ -48,11 +67,15 @@ document.getElementById('form-config').addEventListener('submit', async (e) => {
   params.append('tiempoPuerta', document.getElementById('tiempoPuerta').value);
   params.append('luzAuto', document.getElementById('luzAuto').value);
 
-  const res = await fetch('/api/config', { method: 'POST', body: params });
-  if (res.ok) {
-    const msg = document.getElementById('msg-guardado');
+  const msg = document.getElementById('msg-guardado');
+  try {
+    const res = await fetch('/api/config', { method: 'POST', body: params });
+    const resultado = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(resultado.error || 'No se pudieron guardar los parámetros.');
     msg.textContent = '¡Parámetros actualizados en el ESP32!';
     setTimeout(() => msg.textContent = '', 3000);
+  } catch (error) {
+    msg.textContent = error.message || 'No se pudo contactar al ESP32.';
   }
 });
 
