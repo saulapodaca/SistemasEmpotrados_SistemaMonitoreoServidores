@@ -1,0 +1,24 @@
+* { box-sizing: border-box; font-family: 'Segoe UI', system-ui, sans-serif; }
+body { background: #0f172a; color: #f8fafc; margin: 0; padding: 20px; }
+.container { max-width: 850px; margin: 0 auto; }
+header { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; margin-bottom: 20px; }
+h1 { font-size: 1.4rem; margin: 0; color: #38bdf8; }
+.badge { padding: 8px 16px; border-radius: 20px; font-weight: bold; font-size: 0.95rem; }
+.badge.normal { background: #16a34a; }
+.badge.enfriamiento { background: #0284c7; }
+.badge.puerta { background: #d97706; }
+.badge.critica { background: #dc2626; animation: parpadeo 0.8s infinite; }
+@keyframes parpadeo { 50% { opacity: 0.5; } }
+.grid-sensores { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 15px; margin-bottom: 15px; }
+.card { background: #1e293b; border: 1px solid #334155; border-radius: 12px; padding: 18px; margin-bottom: 15px; }
+.card h3 { margin: 0 0 10px 0; font-size: 0.95rem; color: #94a3b8; }
+.valor { font-size: 1.6rem; font-weight: bold; margin: 0; }
+.pills { display: flex; gap: 10px; flex-wrap: wrap; }
+.pill { padding: 8px 14px; border-radius: 8px; font-weight: 600; font-size: 0.9rem; }
+.pill.on { background: #22c55e; color: #052e16; }
+.pill.off { background: #334155; color: #cbd5e1; }
+.campo { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; gap: 10px; }
+input, select { background: #0f172a; border: 1px solid #475569; color: #fff; padding: 8px 12px; border-radius: 6px; width: 160px; }
+button { width: 100%; background: #38bdf8; color: #0f172a; border: none; padding: 12px; border-radius: 8px; font-weight: bold; font-size: 1rem; cursor: pointer; }
+button:hover { background: #7dd3fc; }
+.msg { text-align: center; color: #4ade80; font-weight: 600; margin-top: 10px; min-height: 20px; }
